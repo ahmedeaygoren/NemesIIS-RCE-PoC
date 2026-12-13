@@ -1,79 +1,143 @@
-# NemesIIS PoC (CVE-2026-142748)
+# NemesIIS (CVE-2026-142748)
 
 ![CVE](https://img.shields.io/badge/CVE-2026--142748-critical-red?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.8%2B-blue?style=flat-square&logo=python&logoColor=white)
+![Metasploit](https://img.shields.io/badge/Metasploit-Module-orange?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
-**Pre-Authentication Remote Code Execution in Microsoft IIS + ASP.NET Framework**
+**Security Research & PoC Repository for Microsoft IIS + ASP.NET Framework (CVE-2026-142748)**
 
-Bu proje, IIS ve ASP.NET Framework üzerinde çalışan sistemlerde (Windows Server 2016, 2019, 2022) kimlik doğrulaması gerektirmeyen (Pre-Auth) Uzaktan Kod Yürütme (RCE) zafiyeti olan **CVE-2026-142748**'yi (NemesIIS) test etmek ve sömürmek için geliştirilmiş gelişmiş bir Python PoC aracıdır.
+Bu depo, Microsoft IIS ve ASP.NET Framework üzerinde çalışan sistemlerde (Windows Server 2016, 2019, 2022) **CVE-2026-142748** (NemesIIS) zafiyetini incelemek ve yetkili test ortamlarında doğrulamak amacıyla hazırlanmış Python aracını ve Metasploit modülünü içerir.
 
-> ⚠️ **Yasal Uyarı (Disclaimer):** Bu araç sadece **eğitim**, **yetkili sızma testleri (Pentest)** ve **CTF/Lab** ortamları için geliştirilmiştir. İzinsiz sistemlerde kullanılması yasa dışıdır. Kullanımdan doğacak tüm sorumluluk kullanıcıya aittir.
-
----
-
-## 🚀 Özellikler (Features)
-
-Bu araç, standart PoC'lerden farklı olarak "Red Team" operasyonlarına uygun şu gelişmiş özellikleri barındırır:
-
-*   **Raw Socket Kullanımı:** `requests` veya `urllib` kütüphaneleri yerine ham TCP socket kullanır. Bu sayede HTTP.sys'nin (Windows Kernel) URL karakter bozulmalarını ve `400 Bad Request` engellerini atlatır.
-*   **Dinamik Padding (Dolgu):** URL uzunluğunu `MAX_PATH` (260 karakter) sınırına göre matematiksel olarak hesaplar (`(depth + 6) * 3`). 404 hatalarını önler.
-*   **CORPUS Kelime Hazinesi:** Farklı Windows sürümleri ve mimarilerine (x86, x64, ARM64) ait 40'tan fazla bilinen `WinSxS` dosya yolunu otomatik olarak dener.
-*   **İnteraktif Shell:** `--shell` parametresi ile hedefe etkileşimli bir komut satırı (CMD) bırakır. `cd` komutunu takip ederek dizinler arası geçiş yapmanızı sağlar.
-*   **HTTPS Desteği:** `--https` parametresi veya `443` portu ile SSL/TLS şifreli bağlantıları destekler.
-*   **Chunked Decoder:** Sunucudan gelen `Transfer-Encoding: chunked` yanıtlarını (garip `1c`, `30c` rakamlarını) otomatik temizler.
+> ⚠️ **Yasal Uyarı (Disclaimer):** Bu araçlar ve dokümantasyon yalnızca **eğitim**, **güvenlik araştırması**, **yetkili sızma testleri (Pentest)** ve **izole lab/CTF** ortamları için geliştirilmiştir. İzinsiz sistemlerde kullanılması yasa dışıdır. Kullanımdan doğacak tüm sorumluluk kullanıcıya aittir.
 
 ---
 
-## 🧠 Nasıl Çalışır? (How It Works)
+## 📁 Depo Yapısı (Repository Structure)
 
-Zafiyet, IIS ve ASP.NET mimarisindeki üç farklı mantık hatasının (Gadget) zincirlenmesiyle çalışır:
-
-1.  **Gadget A (Legacy Path Traversal):** `targetFramework` 4.6.2'den küçük olduğunda devreye giren eski .NET yol normalizasyonu kullanılır. URL'deki `...` ifadeleri, 260 karakter sınırı aşılarak `IsSuspiciousPhysicalPath` kontrolünden kaçırılır ve `..` (dizin aşımı) olarak çözilir.
-2.  **Gadget B (Cookieless Rewrite Bypass):** `/(X(A))/` token'ı ile IIS'in path/query ayrım mantığı şaşırtılır. Bu sayede `\..\` dizileri HTTP.sys filtresinden kaçırılarak sistemin `PathInfo` kısmına sızdırılır.
-3.  **Gadget C (VB.NET Code Injection):** Sistemdeki `default.aspx` (genellikle WinSxS altında) VB.NET olarak derlenirken, dosya adındaki Unicode karakterler (`”` ve `U+2028`) kullanılarak `#ExternalSource` satırı kırılır. Enjekte edilen `Shared Sub New` (statik kurucu) kodu sayfa yüklenirken çalıştırılır.
+```text
+nemesiis/
+├── README.md
+├── LICENSE
+├── .gitignore
+├── python/
+│   └── exploit.py                     # Standalone Python aracı (harici bağımlılık yok)
+└── metasploit/
+    └── modules/
+        └── exploits/
+            └── windows/
+                └── iis/
+                    └── cve_2026_142748_nemesiis.rb    # Metasploit Framework modülü
+```
 
 ---
 
-## 🛠️ Kurulum (Installation)
+## 🚀 Araçlar ve Özellikler (Tools & Features)
 
-Araç sadece Python standart kütüphanelerini kullanır. Harici bir kütüphane yüklemenize gerek yoktur.
+Depo iki farklı kullanım seçeneği sunar:
+
+1. **Metasploit Modülü (Önerilen):** [cve_2026_142748_nemesiis.rb](metasploit/modules/exploits/windows/iis/cve_2026_142748_nemesiis.rb) — En stabil, kapsamlı ve önerilen yöntemdir. Metasploit Framework'ün standart modül dizin yapısına (`modules/exploits/windows/iis/`) uygun şekilde hazırlanmıştır.
+2. **Standalone Python Aracı (Alternatif / Hafif):** [exploit.py](python/exploit.py) — Harici bağımlılık gerektirmeyen hafif bir alternatiftir; Metasploit modülüne kıyasla daha sınırlı özelliklere sahiptir ve daha az stabil çalışabilir.
+   - **Raw TCP Socket:** `requests` veya `urllib` yerine ham TCP soketi kullanır.
+   - **Dinamik Padding:** `MAX_PATH` (260 karakter) sınırına göre yol uzunluğunu dinamik olarak hesaplar.
+   - **WinSxS Corpus:** Farklı Windows sürümleri ve mimarileri (`x86`, `amd64`, `arm64`) için bilinen `WinSxS` yollarını sırayla dener.
+   - **HTTPS / TLS & Chunked Desteği:** `--https` bayrağı, `443` portu ve `Transfer-Encoding: chunked` çözümlemesini destekler.
+
+---
+
+## 🧠 Teknik Özet (How It Works)
+
+Zafiyet, IIS ve ASP.NET mimarisindeki üç davranışın bir araya gelmesiyle ortaya çıkar:
+
+1. **Legacy Path Normalization:** `targetFramework` değeri 4.6.2'den küçük olduğunda devreye giren eski .NET yol normalizasyonu ve `MAX_PATH` sınırı.
+2. **Cookieless Session Token Parsing:** `/(X(A))/` biçimindeki cookieless token işleme davranışı üzerinden path/query ayrımının etkilenmesi.
+3. **ASP.NET Temporary Compilation (VB.NET):** İlgili `.aspx` dosyasının VB.NET olarak derlenmesi sırasında `#ExternalSource` yönergesinin beklenmeyen şekilde sonlandırılması.
+
+---
+
+## 🛠️ Kurulum ve Kullanım (Usage)
+
+### 1. Metasploit Modülü (Önerilen)
+
+> 💡 **Önerilen Yöntem:** En kararlı çalışma, oturum yönetimi ve kapsamlı özellikler için Metasploit modülünün kullanılması tavsiye edilir.
+
+Modül, Metasploit Framework'ün standart dizin hiyerarşisine (`modules/exploits/windows/iis/`) uygun şekilde yerleştirilmiştir. Doğrudan `loadpath` ile veya `~/.msf4/modules/` altına kopyalayarak yükleyebilirsiniz:
+
+**Seçenek A — Lokal `.msf4` Dizinine Kopyalama:**
 
 ```bash
-git clone https://github.com/ahmedeaygoren/NemesIIS-RCE-PoC
-cd NemesIIS-RCE-PoC
-python exploit.py --host 192.168.74.148 --cmd whoami
+mkdir -p ~/.msf4/modules/
+cp -r metasploit/modules/* ~/.msf4/modules/
 ```
-Çıktı:
+
+**Seçenek B — Doğrudan `msfconsole` Üzerinden `loadpath` ile Yükleme:**
+
 ```text
-[*] Hedef: http://192.168.74.148
-[*] Çalıştırılan Komut: whoami  
+msf6 > loadpath /path/to/nemesiis/metasploit/modules
+```
+
+Ardından `msfconsole` içerisinde modülü seçin:
+
+```text
+msf6 > reload_all
+msf6 > use exploit/windows/iis/cve_2026_142748_nemesiis
+msf6 exploit(windows/iis/cve_2026_142748_nemesiis) > show options
+```
+
+---
+
+### 2. Python Aracı (Alternatif / Standalone)
+
+> ℹ️ **Not:** Python scripti harici kütüphane gerektirmeyen hafif bir alternatif olarak sunulmuştur. Metasploit modülüne kıyasla daha sınırlı özelliklere sahiptir ve hedef ortamına bağlı olarak daha az stabil çalışabilir.
+
+```bash
+git clone https://github.com/ahmedeaygoren/nemesiis-poc.git
+cd nemesiis-poc
+python python/exploit.py --host <TARGET_IP> --cmd whoami
+```
+
+#### Parametreler
+
+| Parametre | Açıklama                          | Varsayılan |
+| :-------- | :-------------------------------- | :--------- |
+| `--host`  | Hedef IP veya `IP:PORT` (zorunlu) | -          |
+| `--port`  | Hedef port                        | `80`       |
+| `--https` | SSL/TLS (HTTPS) bağlantısı kullan | `False`    |
+| `--cmd`   | Tek seferlik çalıştırılacak komut | -          |
+| `--shell` | Etkileşimli komut istemi başlat   | `False`    |
+
+#### Örnek Çıktı
+
+```text
+[*] Hedef: http://192.0.2.10
+[*] Çalıştırılan Komut: whoami
 
 [+++] KOMUT ÇIKTISI:
 ========================================
 iis apppool\defaultapppool
 ========================================
 ```
+
 ---
 
-## Detection
+## 🛡️ Tespit ve Korunma (Detection & Mitigation)
 
-Windows defender şuanda exploiti yakalayıp engelliyebiliyor
+Windows Defender, geçici ASP.NET derleme dizininde oluşan `.vb` dosyalarını tespit edip engelleyebilmektedir:
 
 ```text
-The following error occurred: Error code 0x80508023. The program could not find the malware and other potentially unwanted software on this computer. 
-
 Category: Exploit
-
 Description: This program is dangerous and exploits the computer on which it is run.
-
 Recommended action: Remove this software immediately.
 
-Items: 
+Items:
 file:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Temporary ASP.NET Files\root\e22c2559\92c7e946\App_Web_default.aspx.721ba3a2.k3fbl9_m.0.vb->(UTF-8)
-file:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Temporary ASP.NET Files\root\e22c2559\92c7e946\App_Web_default.aspx.e54e41e2.lln8hrgl.0.vb->(UTF-8)
-file:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Temporary ASP.NET Files\root\e22c2559\92c7e946\App_Web_dudyvxor.0.vb->(UTF-8)
-file:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Temporary ASP.NET Files\root\e22c2559\92c7e946\App_Web_ivs0gpbo.0.vb->(UTF-8)
-
-Get more information about this item online.
 ```
+
+- **İzleme (Monitoring):** `Temporary ASP.NET Files` dizinindeki olağan dışı `.vb` derleme artıkları ve IIS erişim loglarında `/(X(A))/` veya uzun `WinSxS` traversal desenleri izlenmelidir.
+- **Önlem:** Microsoft tarafından yayınlanan ilgili güvenlik güncellemelerinin uygulanması ve `targetFramework` sürümünün güncel tutulması önerilir.
+
+---
+
+## 📄 Lisans (License)
+
+Bu proje [MIT Lisansı](LICENSE) ile lisanslanmıştır.
